@@ -17,7 +17,7 @@ A DDJ-FLX4 is picked up when it's plugged in. Other controllers work through wha
 
 ## Privacy
 
-Your library is only read, from a copy, and stays on your Mac. If you pick a city, the weather comes from Open-Meteo. If you add your own NVIDIA key, about ten seconds of audio go to NVIDIA twice a minute so the crowd can comment on it. It's off without a key.
+Your library is only read, from a copy, and stays on your Mac. If you pick a city, the weather comes from Open-Meteo. If you add your own NVIDIA key, about ten seconds of audio go to NVIDIA twice a minute so the crowd can comment on it, and asking for notes on a set sends its tempos, keys and genres, not the song names. It's off without a key.
 
 To check a download, compare it with the SHA-256 on the release page:
 
