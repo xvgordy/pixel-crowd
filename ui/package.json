@@ -1,0 +1,9 @@
+{
+  "name": "pixel-crowd-screens",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": { "dev": "vite", "check": "tsc --noEmit", "build": "tsc --noEmit && vite build && node onefile.mjs" },
+  "dependencies": { "@fontsource-variable/pixelify-sans": "^5.2.0", "@fontsource-variable/atkinson-hyperlegible-next": "^5.2.0", "react": "^19.2.3", "react-dom": "^19.2.3" },
+  "devDependencies": { "@types/react": "^19.2.0", "@types/react-dom": "^19.2.0", "@vitejs/plugin-react-swc": "^4.0.0", "typescript": "^5.5.3", "vite": "^8.0.0" }
+}
