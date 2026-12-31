@@ -1,9 +1,8 @@
 name: build
 on:
-  push:
-    branches: [main]
-  release:
-    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Release to attach the app to, such as v1.0.0", required: true }
 permissions:
   contents: read
 jobs:
@@ -22,7 +21,6 @@ jobs:
         with: { name: Pixel-Crowd, path: dist/Pixel-Crowd.zip }
 
   attach:
-    if: github.event_name == 'release'
     needs: mac
     runs-on: ubuntu-latest
     permissions:
@@ -34,7 +32,8 @@ jobs:
       - run: gh run download "$GITHUB_RUN_ID" -n Pixel-Crowd && shasum -a 256 Pixel-Crowd.zip > Pixel-Crowd.zip.sha256
       - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with: { subject-path: Pixel-Crowd.zip }
-      - run: gh release upload "$GITHUB_REF_NAME" Pixel-Crowd.zip Pixel-Crowd.zip.sha256 --clobber
+      - run: gh release upload "$TAG" Pixel-Crowd.zip Pixel-Crowd.zip.sha256 --clobber
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
