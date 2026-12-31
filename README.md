@@ -19,6 +19,10 @@ A DDJ-FLX4 is picked up when it's plugged in. Other controllers work through wha
 
 Your library is only read, from a copy, and stays on your Mac. If you pick a city, the weather comes from Open-Meteo. If you add your own NVIDIA key, about ten seconds of audio go to NVIDIA twice a minute so the crowd can comment on it. It's off without a key.
 
+Every download is built on GitHub from the code in this repo. To check yours:
+
+    gh attestation verify Pixel-Crowd.zip --repo xvgordy/pixel-crowd
+
 ## Build
 
 Needs Python 3.14 and Node.

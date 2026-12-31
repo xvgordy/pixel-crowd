@@ -5,20 +5,36 @@ on:
   release:
     types: [published]
 permissions:
-  contents: write
+  contents: read
 jobs:
   mac:
     runs-on: macos-15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { persist-credentials: false }
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with: { python-version: "3.14" }
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with: { node-version: 22 }
       - run: tools/build.sh
       - run: '"dist/Pixel Crowd.app/Contents/MacOS/Pixel Crowd" --check || true'
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with: { name: Pixel-Crowd, path: dist/Pixel-Crowd.zip }
-      - if: github.event_name == 'release'
-        run: gh release upload "$GITHUB_REF_NAME" dist/Pixel-Crowd.zip --clobber
-        env: { GH_TOKEN: "${{ github.token }}" }
+
+  attach:
+    if: github.event_name == 'release'
+    needs: mac
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+      id-token: write
+      attestations: write
+    steps:
+      - run: gh run download "$GITHUB_RUN_ID" -n Pixel-Crowd && shasum -a 256 Pixel-Crowd.zip > Pixel-Crowd.zip.sha256
+      - uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with: { subject-path: Pixel-Crowd.zip }
+      - run: gh release upload "$GITHUB_REF_NAME" Pixel-Crowd.zip Pixel-Crowd.zip.sha256 --clobber
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
