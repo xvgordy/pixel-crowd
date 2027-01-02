@@ -144,6 +144,13 @@ class Brain:
         self.problem = str(last) if last else ""
         raise last or BrainProblem("NVIDIA is busy.", True)
 
+    def say(self, text: str, tokens: int, heat: float) -> str:
+        return self._ask(WORDS, [{"role": "user", "content": text}], tokens, heat)
+
+    @property
+    def ready(self) -> bool:
+        return bool(self._key())
+
     def listen(self, sound: np.ndarray, room: dict, people: list[dict]) -> dict:
         """Send some seconds of music and get back what it is and what three of these people say about it."""
         who = "\n".join(f"- {p['id']}: {p['about']}. Likes {', '.join(p['likes'][:3])}. Right now {'loving it' if p['feel'] > 65 else 'not into it' if p['feel'] < 35 else 'fairly happy'}." for p in people)

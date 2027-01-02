@@ -340,6 +340,31 @@ class Rekordbox:
         c = self.found["cross"]
         return {"decks": decks(self.found), "cross": c.level() if c else None, "fx": [{"name": f["name"].text or f["name"].title.strip(), "beats": f["beats"].text if f["beats"] else ""} for f in self.found.get("fx", [])]}
 
+    def levels(self, knobs: bool = True) -> dict | None:
+        """Only what hands move. The faders alone take a quarter of a thousandth of a second, so they can be asked all the time."""
+        import ApplicationServices as A
+        if not self.found:
+            return None
+        f = self.found
+        live = [m["fader"] for m in f["mixer"].values() if m.get("fader")] + ([k for d in f["decks"] for _, k in d.get("knobs", [])] if knobs else []) + ([f["cross"]] if f["cross"] else [])
+        for n in live:
+            err, v = A.AXUIElementCopyAttributeValue(n.ref, "AXValue", None)
+            if err:
+                return None
+            if isinstance(v, (str, int, float)) and v != "":
+                n.value = v
+        eq = {}
+        for d in f["decks"] if knobs else []:
+            out = []
+            for name, k in d.get("knobs", []):
+                try:
+                    if name and (k.lo is None or k.hi is None):
+                        out.append([name, round(float(k.value), 2)])
+                except (TypeError, ValueError):
+                    pass
+            eq[d["no"]] = out
+        return {"cross": f["cross"].level() if f["cross"] else None, "faders": {no: m["fader"].level() for no, m in f["mixer"].items() if m.get("fader")}, "eq": eq}
+
     def clocks(self) -> list[tuple[int, float | None]] | None:
         """Only where each deck is in its song. Takes a thousandth of a second, so it can be asked all the time."""
         import ApplicationServices as A

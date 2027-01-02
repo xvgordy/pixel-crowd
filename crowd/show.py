@@ -11,6 +11,7 @@ import numpy as np
 from .browse import Browser, may_look
 from .ear import Ear
 from .flx4 import Controller, Hands
+from .foresight import Foresight
 from .hands import NEUTRAL, Basses, Tease, eq_of, newest, turned
 from .library import Library
 from .memory import Memory, called
@@ -59,6 +60,7 @@ class Show:
         self.tease, self.basses = Tease(), Basses()
         self.memory, self._hinted = Memory(), ""
         self.room.memory = self.memory
+        self.foresight = Foresight(None, brain.say) if brain else None
         self._shown_cross: float | None = None
         self.fx: list[dict] = []
         self._times: dict[str, deque] = {}
@@ -74,7 +76,7 @@ class Show:
         self._gap, self._phrase, self._pair = 0j, 0j, ()  # how the beats and the phrases of two songs lie on each other
         self._hits: dict[int, float] = {}
         self._took: tuple[int, float] = (0, -999.0)
-        self._gone: dict[int, tuple[float, float]] = {}
+        self._gone: dict[int, tuple[float, float, float, float]] = {}
         self._songs: dict[tuple, dict | None] = {}
         self._songs_from = -1
         self._main, self._main_since, self._heard_for = 0, 0.0, 0.0
@@ -104,13 +106,16 @@ class Show:
                 continue
             was = self._gone.get(no)
             if was is None:
-                self._gone[no] = (g, now)
+                self._gone[no] = (g, now, 0.0, now)
             elif abs(g - was[0]) > .05:
                 if 0 < g - was[0] < (now - was[1]) * 2 + .6:
                     self.playing.add(no)
-                self._gone[no] = (g, now)
-            elif now - was[1] > self._still(no, now, c["speed"]):
-                self.playing.discard(no)
+                self._gone[no] = (g, now, 0.0, now)
+            else:  # only time spent looking counts: when the Mac was busy for a moment, the deck did not stop
+                seen = was[2] + min(.05, now - was[3])
+                self._gone[no] = (g, was[1], seen, now)
+                if seen > self._still(no, now, c["speed"]):
+                    self.playing.discard(no)
             on = no in self.playing
             here = c["at"] + (now - c["t"]) * c["speed"] * c["on"]
             if not on or here < g - .3 or here > g + .4:  # standing still, or moved by hand
@@ -122,7 +127,7 @@ class Show:
     def _still(self, no: int, now: float, speed: float) -> float:
         """How long the clock has to stand before a deck counts as stopped. When you just pressed play or cue on the controller, that is nearly at once."""
         pressed = any(m["deck"] == no and m["what"] in ("play", "cue") and now - m["t"] < .8 for m in self.hands.moves[-6:])
-        return max(.14, .115 / max(.3, speed)) if pressed else max(.3, .24 / max(.3, speed))
+        return max(.14, .115 / max(.3, speed)) if pressed else max(.2, .18 / max(.3, speed))
 
     def _mix(self, now: float) -> None:
         """Faders, crossfader and EQ as they are this moment: from the controller while you move it, otherwise from rekordbox."""
@@ -153,6 +158,31 @@ class Show:
             was = set(self.playing)
             self._tick(reads, now)
         if was != self.playing:
+            self.nudge.set()
+
+    _felt_at = -99.0  # when something was last moved in rekordbox
+    _turned_at = -99.0  # the same for a knob
+    _level: dict | None = None
+
+    def levels(self, got: dict, now: float) -> None:
+        """A fader, the crossfader or a knob moved in rekordbox's window: pass it on at once."""
+        was = self._level
+        got = {**got, "eq": got["eq"] or (was["eq"] if was else {})}  # a quick look leaves the knobs out
+        if got == was:
+            return
+        self._level, first = got, was is None
+        if was and got["eq"] != was["eq"]:
+            self._turned_at = now
+        with self.lock:
+            self._shown_cross = got["cross"]
+            for d in self.decks:
+                if d["no"] in got["faders"]:
+                    d["shown"] = got["faders"][d["no"]]
+                if got["eq"].get(d["no"]):
+                    d["eq"] = got["eq"][d["no"]]
+            self._mix(now)
+        if not first:
+            self._felt_at = now
             self.nudge.set()
 
     def saw(self, got: dict, now: float) -> None:
@@ -237,14 +267,25 @@ class Show:
                     self.screen_problem = "rekordbox could not be read just now."
                     self.log(f"read: {type(exc).__name__}: {exc}")
                     time.sleep(2)
-            while self._run.is_set() and time.monotonic() - t < .04:  # in between, only the clocks
-                time.sleep(.02)
+            turn, looked = 0, time.monotonic()
+            while self._run.is_set() and time.monotonic() - t < .06:  # in between, only what hands move, and the clocks
+                turn, awake = turn + 1, bool(self.playing) or time.monotonic() - self._felt_at < 20
+                time.sleep(.0035 if awake else .01)
                 if self._busy.locked() or self.screen_problem:
                     continue
                 try:
-                    r = self.rb.clocks()
-                    if r:
-                        self.tick(r, time.monotonic())
+                    q = time.monotonic()
+                    self._took_ms("between looks", looked)
+                    looked = q
+                    every = turn % 3 == 0  # the faders each time, knobs and clocks in turn, or each time while a knob is being turned
+                    got = self.rb.levels(every or q - self._turned_at < .6)
+                    if got:
+                        self.levels(got, time.monotonic())
+                    if every:
+                        r = self.rb.clocks()
+                        if r:
+                            self.tick(r, time.monotonic())
+                    self._took_ms("hands", q)
                 except Exception:
                     break
 
@@ -294,6 +335,42 @@ class Show:
             except Exception as exc:
                 self.log(f"study: {type(exc).__name__}: {exc}")
                 time.sleep(1)
+
+    def _foresee(self) -> None:
+        """Hands the room what is known about a song, and notes which songs to ask about."""
+        while self._run.is_set():
+            time.sleep(.5)
+            try:
+                self.look_ahead()
+            except Exception as exc:
+                self.log(f"foresee: {type(exc).__name__}: {exc}")
+
+    def _ask_ahead(self) -> None:
+        """Asks the AI about songs before they play. On its own, because an answer can take a minute."""
+        while self._run.is_set():
+            time.sleep(1)
+            if self.foresight and self.ai_on:
+                self.foresight.work(time.monotonic())
+
+    def look_ahead(self) -> None:
+        if not self.foresight:
+            return
+        with self.lock:
+            songs = [self.song_of(d) for d in self.decks if d["loaded"]]
+            main = dict(self.room.song)
+        if main.get("title"):
+            plan = self.foresight.of(main)
+            with self.lock:
+                if plan and self.room.song.get("title") == main["title"]:
+                    self.room.foresee(plan)
+        if not (self.ai_on and self.brain and self.brain.ready):
+            return
+        row = self.list.rows.get(self.list.pick)
+        if row and row.get("id") and row["id"] in self.library.by_id:
+            songs.insert(0, self.library.by_id[row["id"]])
+        for s in songs:
+            q = self.scores.get(s.get("id") or "")
+            self.foresight.want(s, {"bpm": round(s.get("bpm") or 0), "genre": s.get("genre", ""), "parts": [n for _, n in q.parts][:16] if q else [], "drops": len(q.drops) if q else 0, "vocals": None})
 
     def _took_ms(self, what: str, since: float) -> None:
         x = self._times.setdefault(what, deque(maxlen=60))
@@ -476,8 +553,9 @@ class Show:
         while self._run.is_set():
             self.nudge.wait(.045)
             self.nudge.clear()
-            if time.monotonic() - last < .015:  # a fader sends hundreds of messages
-                time.sleep(.015)
+            rest = .008 - (time.monotonic() - last)
+            if rest > 0:  # a fader sends hundreds of messages
+                time.sleep(rest)
             t = time.monotonic()
             try:
                 self.step(min(.5, t - last))
@@ -541,11 +619,12 @@ class Show:
 
     def start(self) -> None:
         self._run.set()
+        self._felt_at = time.monotonic() + 10  # quick from the start
         try:
             self.rb.warm()
         except Exception as exc:
             self.log(f"warm: {type(exc).__name__}: {exc}")
-        for f in (self._watch, self._party, self._think, self._follow, self._words, self._study):
+        for f in (self._watch, self._party, self._think, self._follow, self._words, self._study, self._foresee, self._ask_ahead):
             threading.Thread(target=f, daemon=True, name=f.__name__).start()
 
     def stop(self) -> None:

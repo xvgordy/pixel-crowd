@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import functools
 import json
 import os
@@ -12,9 +13,13 @@ from collections import deque
 from datetime import datetime
 from pathlib import Path
 
+from .foresight import Foresight, group_chat
+from .hands import NEUTRAL
 from .memory import Memory
 from .score import Score
 from .brain import Brain, BrainProblem
+from .album import Album
+from .lasers import COLOURS, FIGS, Lasers
 from .library import Library
 from .people import PEOPLE
 from .places import PlaceProblem, Sky, find
@@ -22,9 +27,9 @@ from .room import VENUES
 from .screen import ScreenProblem
 from .show import Show
 
-VERSION = "1.0.0"
+VERSION = "1.1.0"
 PUBLIC: list[str] = []
-DEFAULTS = {"venue": "basement", "city": None, "ai": True, "source": "rekordbox", "calm": False, "welcomed": False, "auto": False, "strict": .4, "noise": 0.0, "closeups": False, "rig": .8, "tall": False}
+DEFAULTS = {"venue": "basement", "city": None, "ai": True, "source": "rekordbox", "calm": False, "welcomed": False, "auto": False, "strict": .4, "noise": 0.0, "closeups": False, "rig": .8, "tall": False, "late": 0}
 
 
 class Problem(Exception):
@@ -63,6 +68,9 @@ class Api:
         self.show.night.fans = float(self._load("career.json", {}).get("fans", 0))
         self.show.memory = self.show.room.memory = Memory(self.folder / "memory.json")
         self.show.ai_on = bool(self.settings["ai"])
+        if self.show.brain:
+            self.show.foresight = Foresight(self.folder / "foresight.json", self.show.brain.say)
+        self.lasers, self.album = Lasers(self.folder / "lasers.json"), Album(self.folder / "photos")
         self._big, self.on_big = False, lambda: None
 
     def _load(self, name: str, default):
@@ -136,7 +144,9 @@ class Api:
             r = old.recap()
             if r["minutes"] >= 5:
                 when = datetime.fromtimestamp(d["saved"])
+                self.album.close(when.strftime("%Y%m%d%H%M%S"))
                 self._save("sets.json", ([{**r, "id": when.strftime("%Y%m%d%H%M%S"), "when": when.isoformat(timespec="minutes"), "city": "", "notes": []}] + self._load("sets.json", []))[:200])
+            self.album.forget()
             (self.folder / "current.json").unlink(missing_ok=True)
 
     @public
@@ -147,7 +157,7 @@ class Api:
             ds = []
             for d in s.decks:
                 song = s.song_of(d) if d["loaded"] else {}
-                ds.append({**d, "id": song.get("id", ""), "genre": song.get("genre", ""), "known": s.memory.of(song, s.room.night) if song else "", "secs": song.get("secs", 0), "playing": d["no"] in s.playing, "air": s.air.get(d["no"], 0), **({"pos": round(c["at"], 4), "age": round(time.monotonic() - c["t"], 4), "speed": round(c["speed"], 5)} if (c := s.clock.get(d["no"])) else {"pos": d["gone"] or 0, "age": 0, "speed": 1}), "cues": song.get("cues", []), "own": song.get("own", 0)})
+                ds.append({**d, "id": song.get("id", ""), "genre": song.get("genre", ""), "known": s.memory.of(song, s.room.night) if song else "", "secs": song.get("secs", 0), "playing": d["no"] in s.playing, "air": s.air.get(d["no"], 0), **({"pos": round(c["at"], 4), "age": round(time.monotonic() - c["t"], 4), "speed": round(c["speed"], 5)} if (c := s.clock.get(d["no"])) else {"pos": d["gone"] or 0, "age": 0, "speed": 1}), "cues": song.get("cues", []), "eq": {k: round(v, 2) for k, v in s.eq.get(d["no"], NEUTRAL).items()}, "own": song.get("own", 0)})
             lit = s.list.lights if time.monotonic() - s.list.lit_at < 3 else {"decks": {}, "fx": []}
             for d in ds:
                 d["gear"] = {**d.get("gear", {}), **lit["decks"].get(d["no"], {})}
@@ -335,6 +345,8 @@ class Api:
             self.secrets.set("nvidia_key", old) if old else self.secrets.delete("nvidia_key")
             raise Problem(why)
         self.show.ai_at, self.show.ai_problem = 0.0, ""
+        if self.show.foresight:
+            self.show.foresight.again()
         return {"note": why}
 
     @public
@@ -364,6 +376,8 @@ class Api:
             self._keep(tall=bool(value))
         elif name == "rig":  # lasers, smoke and fire, 0 to 1
             self._keep(rig=round(max(0.0, min(1.0, float(value))), 2))
+        elif name == "late":  # how many thousandths of a second the sound takes to reach you
+            self._keep(late=round(max(-60.0, min(300.0, float(value)))))
         elif name == "closeups":
             self._keep(closeups=bool(value))
         elif name == "welcomed":
@@ -399,6 +413,7 @@ class Api:
         from .night import review
         self._save("career.json", {"fans": round(self.show.night.fans, 1)})
         r = {**r, "review": review(r, r["fans"], r["done"]), "id": datetime.now().strftime("%Y%m%d%H%M%S"), "when": datetime.now().isoformat(timespec="minutes"), "city": self.sky.city["name"] if self.sky.city else "", "notes": []}
+        self.album.close(r["id"])
         (self.folder / "current.json").unlink(missing_ok=True)
         self._save("sets.json", ([r] + self._load("sets.json", []))[:200])
         return r
@@ -421,8 +436,79 @@ class Api:
             raise Problem("The AI had nothing useful to say about this one.")
         return r["notes"]
 
+    def _song(self, song_id) -> dict:
+        s = self.show.library.by_id.get(str(song_id))
+        if not s:
+            raise Problem("Lasers can only be changed for songs in your rekordbox library.")
+        return s
+
+    @public
+    def laser_of(self, song_id):
+        s = self.show.library.by_id.get(str(song_id))
+        return {"made": self.lasers.of(s) if s else {}, "figs": list(FIGS), "colours": COLOURS}
+
+    @public
+    def laser_put(self, song_id, drop, show=None):
+        return self.lasers.put(self._song(song_id), max(0, min(99, int(drop))), show)
+
+    @public
+    def photo(self, data, title, score):
+        """The stage at a big drop. Only the best three of a night are kept."""
+        head, _, body = str(data).partition(",")
+        raw = base64.b64decode(body, validate=True) if head == "data:image/png;base64" and len(body) < 4_000_000 else b""
+        if raw[:8] != b"\x89PNG\r\n\x1a\n":
+            raise Problem("The picture could not be made.")
+        with self.show.lock:
+            r = self.show.room
+            at, going = r.t - (r.played[0]["at"] if r.played else 0), bool(r.played)
+        return {"kept": going and self.album.add(raw, str(title), max(0.0, min(200.0, float(score))), at)}
+
+    @public
+    def photos(self, set_id="now"):
+        return self.album.pictures(str(set_id))
+
+    @public
+    def set_chat(self, set_id):
+        """What the people text each other on the way home."""
+        if not self.secrets.is_set("nvidia_key"):
+            raise Problem("Paste your NVIDIA key under Set up first.")
+        all_ = self._load("sets.json", [])
+        r = next((x for x in all_ if x["id"] == set_id), None)
+        if not r:
+            raise Problem("That set is gone.")
+        r["chat"] = group_chat(self.show.brain.say, r, PEOPLE)
+        now = self._load("sets.json", [])  # asking takes a while, and another set may have been saved
+        self._save("sets.json", [r if x["id"] == set_id else x for x in now])
+        return r["chat"]
+
+    @public
+    def save_picture(self, name, data):
+        """Puts a picture of the night in Pictures and shows it in Finder."""
+        head, _, body = str(data).partition(",")
+        raw = base64.b64decode(body, validate=True) if head == "data:image/png;base64" and len(body) < 40_000_000 else b""
+        if raw[:8] != b"\x89PNG\r\n\x1a\n":
+            raise Problem("The picture could not be made.")
+        folder = self.pictures
+        folder.mkdir(parents=True, exist_ok=True)
+        clean = re.sub(r"[^\w .-]+", "", str(name)).strip(" .")[:60] or "Set"
+        f = folder / f"{clean}.png"
+        n = 2
+        while f.exists():
+            f, n = folder / f"{clean} {n}.png", n + 1
+        f.write_bytes(raw)
+        self.reveal(f)
+        return {"name": f.name}
+
+    pictures = Path.home() / "Pictures" / "Pixel Crowd"
+
+    @staticmethod
+    def reveal(f: Path) -> None:
+        import subprocess
+        subprocess.run(["/usr/bin/open", "-R", str(f)], check=False, timeout=10)
+
     @public
     def set_delete(self, set_id):
+        self.album.forget(str(set_id))
         self._save("sets.json", [x for x in self._load("sets.json", []) if x["id"] != set_id])
         return {}
 

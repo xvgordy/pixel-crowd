@@ -6,7 +6,9 @@ import { Place } from "./Place";
 import { Recaps } from "./Recaps";
 import { SetUp } from "./SetUp";
 import { Noise } from "./noise";
-import { Waves } from "./Waves";
+import { LaserBox, shows } from "./LaserBox";
+import type { Cue } from "./stage/rig";
+import { Waves, fetchDetail } from "./Waves";
 import { Stage } from "./stage/stage";
 
 type Say = { key: number; who: string; text: string; until: number };
@@ -15,7 +17,10 @@ const mood = (f: number) => (f > 78 ? "Having the time of their life" : f > 60 ?
 
 export function App() {
   const canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null), stage = useRef<Stage | null>(null), bubbles = useRef(new Map<number, HTMLDivElement>());
-  const [live, setLive] = useState<State | null>(null), [lost, setLost] = useState(""), [says, setSays] = useState<Say[]>([]), [open, setOpen] = useState<"" | "songs" | "place" | "setup" | "set">("");
+  const [live, setLive] = useState<State | null>(null), [lost, setLost] = useState(""), [says, setSays] = useState<Say[]>([]), [open, setOpen] = useState<"" | "songs" | "place" | "setup" | "set" | "lasers">("");
+  const cues = useRef<{ id: string; list: Cue[]; drops: number[] }>({ id: "", list: [], drops: [] }), [laser, setLaser] = useState<{ id: string; drop: number } | null>(null), shot = useRef(-99), liveRef = useRef<State | null>(null); liveRef.current = live;
+  /** Gets the laser shows of the song people hear ready, long before its first drop. */
+  const light = useCallback(async (id: string) => { const s = liveRef.current?.song, r = await call<{ made: Record<string, never> }>("laser_of", id); const [d, list] = [await fetchDetail(id), await shows(id, { title: "", genre: s?.genre, idea: s?.light }, r.ok ? r.data.made : {})]; cues.current = { id, list, drops: (d?.drops ?? []).map(([a]) => a) }; }, []);
   const tip = useRef<HTMLSpanElement>(null), names = useRef<Record<string, string>>({});
   const [mode, setMode] = useState(""), [show, setShow] = useState(false), [who, setWho] = useState(""), [toast, setToast] = useState<{ text: string; bad: boolean; n: number } | null>(null);
   const auto = useRef(0), shut = useRef(0), openRef = useRef(open); openRef.current = open; // the song tab opens by itself when you turn the browse knob
@@ -32,8 +37,8 @@ export function App() {
   const move = (x: number, y: number, over: boolean) => { stage.current?.pointer(x, y); const n = over ? names.current[stage.current?.at(x, y, false) ?? ""] : "", t = tip.current!; t.hidden = !n; if (n) { t.textContent = n; t.style.transform = `translate(${Math.min(x + 14, box.current!.clientWidth - t.offsetWidth - 8)}px,${y + 18}px)`; } };
   const tell: Tell = useCallback((text, bad = false) => setToast({ text, bad, n: Date.now() }), []);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), toast.bad ? 7000 : 3200); return () => clearTimeout(id); }, [toast]);
-  const welcomed = useRef(false);
-  useEffect(() => { if (setup.data && !welcomed.current) { welcomed.current = true; if (!setup.data.settings.welcomed) setOpen("setup"); } if (setup.data && stage.current) stage.current.calm = setup.data.settings.calm || matchMedia("(prefers-reduced-motion: reduce)").matches; if (setup.data && stage.current) { stage.current.camera = setup.data.settings.closeups; stage.current.rig.amount = setup.data.settings.rig; } if (setup.data) noise.current.set(setup.data.settings.noise); }, [setup.data]);
+  const welcomed = useRef(false), wantCue = useRef("");
+  useEffect(() => { if (setup.data && !welcomed.current) { welcomed.current = true; if (!setup.data.settings.welcomed) setOpen("setup"); } if (setup.data && stage.current) stage.current.calm = setup.data.settings.calm || matchMedia("(prefers-reduced-motion: reduce)").matches; if (setup.data && stage.current) { stage.current.camera = setup.data.settings.closeups; stage.current.rig.amount = setup.data.settings.rig; stage.current.late = (setup.data.settings.late ?? 0) / 1000; } if (setup.data) noise.current.set(setup.data.settings.noise); }, [setup.data]);
 
   useEffect(() => { // the picture
     const s = (stage.current = new Stage(canvas.current!)), fit = () => { const r = box.current!.getBoundingClientRect(); s.size(r.width, r.height); };
@@ -56,18 +61,19 @@ export function App() {
   }, []);
 
   useEffect(() => { // what is really happening
-    const trips: number[] = []; let on = true, last = 0, step = 0, key = 0, drawn = 0, fails = 0;
+    const trips: number[] = []; let on = true, last = 0, step = 0, key = 0, drawn = 0, fails = 0, was = "";
     const tick = async () => {
       if (!on) return;
       const asked = performance.now(), r = await call<State>("state", last, step); if (!on) return; trips.push(performance.now() - asked); if (trips.length > 60) { const m = [...trips].sort((a, b) => a - b)[30]; trips.length = 0; void call("pace", m, stage.current?.slow ?? 0); }
       if (!r.ok) { if (++fails > 3) setLost(r.error); setTimeout(tick, 600); return; }
       if (fails) { fails = 0; setLost(""); }
       step = r.data.step; const d = r.data, s = stage.current, now = Date.now(), fresh = last > 0 || d.events.length < 3;
-      if (s) s.now = { ear: d.ear, hype: d.room.hype, fill: d.room.fill, holds: d.room.holds, bored: d.room.bored, feel: d.room.feel, venue: d.room.venue, sky: d.sky, minutes: d.night.minutes, song: d.song.title ?? "", genre: d.song.genre ?? "" }; s?.told();
+      if (s) s.style = d.song.move ?? ""; if (s) s.now = { ear: d.ear, hype: d.room.hype, fill: d.room.fill, holds: d.room.holds, bored: d.room.bored, feel: d.room.feel, venue: d.room.venue, sky: d.sky, minutes: d.night.minutes, song: d.song.title ?? "", genre: d.song.genre ?? "" }; s?.told();
       let list = sayRef.current.filter((b) => b.until > now);
       for (const e of d.events) {
         last = Math.max(last, e.n); if (!fresh) continue;
         s?.event(e);
+        if (e.kind === "drop" && (e.power ?? 0) > .45 && d.room.hype > 45 && now - shot.current > 20000) { shot.current = now; const title = d.song.title ?? "", score = d.room.hype * (.5 + (e.power ?? .5) / 2); setTimeout(() => { if (stage.current && title) void call("photo", stage.current.photo(), title, score); }, 420); } // for the album
         if (e.kind === "move" && e.what === "browse") { if (!auto.current && openRef.current === "") auto.current = 1; if (auto.current) { setMode("here"); setOpen("songs"); clearTimeout(shut.current); shut.current = window.setTimeout(() => { if (auto.current) { auto.current = 0; setOpen(""); } }, 9000); } }
         if (e.kind === "move" && e.what === "load" && auto.current) { clearTimeout(shut.current); shut.current = window.setTimeout(() => { auto.current = 0; setOpen(""); }, 1600); }
         if (e.kind === "say") { list = [...list.filter((b) => b.who !== e.who), { key: ++key, who: e.who!, text: e.text!, until: now + 2600 + e.text!.length * 55 }].slice(-4); }
@@ -78,11 +84,16 @@ export function App() {
         if (e.kind === "unlocked") big(`${e.name} unlocked`, "It joins your show");
         if (e.kind === "chapter") big(e.name!, e.first ? "The first people are coming in" : `${clock(d.night.minutes * 60)} into the night`);
       }
+      if (s) { // which drop is next, so that its lasers are ready
+        const c = cues.current, id = d.song.id ?? "", key2 = id + (d.song.light?.colours ?? []).join(); if (id && c.id !== id && wantCue.current !== key2) { wantCue.current = key2; void light(id); } else if (id && c.id === id && wantCue.current !== key2) { wantCue.current = key2; void light(id); }
+        const deck = d.decks.find((x) => x.id === id && id); if (c.id === id && deck) { const i = c.drops.findIndex((a) => a > deck.pos - .4); s.rig.cue = i < 0 ? null : c.list[i]; } else s.rig.cue = null;
+      }
       noise.current.room(d.room.hype, d.room.fill, d.ear.section === "silence"); if (s) for (const t of d.night.things) if (t.have) s.have.add(t.id);
       if ((d.song.id ?? "") !== lit.current) { lit.current = d.song.id ?? ""; if (lit.current) void colours(lit.current).then((c) => { if (stage.current && lit.current === d.song.id) stage.current.lamps = c; }); else if (s) s.lamps = []; }
       if (list.length !== sayRef.current.length || list.some((b, i) => b !== sayRef.current[i])) { sayRef.current = list; setSays(list); }
-      if (now - drawn > 30) { drawn = now; setLive(d); }
-      setTimeout(tick, 2); // the engine answers as soon as it has something new
+      const sig = JSON.stringify([d.cross, d.fx, d.room.pit, d.song.id, d.screen, d.decks.map((x) => [x.id, x.title, x.fader, x.air, x.playing, x.bpm, x.sync, x.eq, x.gear])]);
+      if (sig !== was || now - drawn > 120) { was = sig; drawn = now; setLive(d); } // your hands show at once, the slow numbers eight times a second
+      void tick(); // the engine answers as soon as it has something new
     };
     void tick(); return () => { on = false; };
   }, []);
@@ -149,9 +160,10 @@ export function App() {
         {show && live?.song.title && <p className="now"><b>{live.song.title}</b>{live.song.artist}</p>}
         {(lost || toast) && <p className={"toast" + (lost || toast?.bad ? " bad" : "")} role="status">{lost || toast?.text}</p>}
       </div>
-      {!show && <Waves live={live} tall={tall} setTall={grow} />}
+      {!show && <Waves live={live} tall={tall} setTall={grow} onDrop={(id, drop) => { if (id.startsWith("?")) return; setLaser({ id, drop }); setOpen("lasers"); }} />}
       {!show && <Booth live={live} shout={shout} songs={() => { setMode("next"); setOpen("songs"); }} setup={() => setOpen("setup")} />}
       {open === "songs" && <Crate live={live} mode={mode} close={() => setOpen("")} tell={tell} />}
+      {open === "lasers" && laser && <LaserBox key={laser.id} id={laser.id} drop={laser.drop} stage={stage.current} song={{ title: live?.decks.find((x) => x.id === laser.id)?.title ?? "", genre: live?.decks.find((x) => x.id === laser.id)?.genre, idea: live?.song.id === laser.id ? live?.song.light : undefined }} close={() => setOpen("")} changed={() => { if (cues.current.id === laser.id) void light(laser.id); }} tell={tell} />}
       {open === "place" && <Place live={live} close={() => setOpen("")} />}
       {open === "setup" && <SetUp live={live} data={setup.data} reload={setup.reload} close={() => { setOpen(""); void call("keep", "welcomed", true); }} tell={tell} />}
       {open === "set" && <Recaps close={() => setOpen("")} tell={tell} />}

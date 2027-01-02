@@ -80,7 +80,23 @@ def main() -> int:
         import ssl
         import urllib.request
         return f"certificates {ssl.create_default_context().cert_store_stats()['x509_ca']}, NVIDIA {urllib.request.urlopen('https://integrate.api.nvidia.com/v1/models', timeout=20).status}"
-    for n, f in (("Library", library), ("Drops", follows), ("Sound", sound), ("Controller", midi), ("Window", screen), ("Ears", ears), ("Internet", online)):
+    def crowd_ai():
+        import time
+        from .brain import Brain
+        from .foresight import Foresight
+        from .secrets import KeychainSecrets
+        k = KeychainSecrets()
+        if not k.is_set("nvidia_key"):
+            return "no key saved"
+        b = Brain(lambda: k.get("nvidia_key"))
+        f, t, s = Foresight(None, b.say), time.monotonic(), {"title": "One More Time", "artist": "Daft Punk"}
+        f.want(s, {"bpm": 123})
+        f.work(t)
+        got = f.of(s)
+        if not got:
+            raise RuntimeError(b.problem or "no usable answer")
+        return f"{b.used} in {time.monotonic() - t:.1f} s: {got['move']}, sign {got['sign']!r}, {sum(len(x) for x in got['lines'].values())} lines"
+    for n, f in (("Library", library), ("Drops", follows), ("Sound", sound), ("Controller", midi), ("Window", screen), ("Ears", ears), ("Internet", online), ("AI", crowd_ai)):
         part(n, f)
     print("CHECK-OK" if not bad else f"CHECK-BAD {bad}")
     return 1 if bad else 0

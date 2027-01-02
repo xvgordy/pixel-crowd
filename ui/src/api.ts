@@ -25,7 +25,7 @@ export function useData<T>(name: string | null, ...args: unknown[]) {
 }
 
 export type Song = { id: string; title: string; artist: string; bpm: number; key: string; genre: string; secs: number; from?: string; plays?: number; why?: string[] };
-export type Deck = { no: number; loaded: boolean; title: string; artist: string; bpm: number; key: string; gone: number | null; left: number | null; fader: number | null; id: string; genre: string; secs: number; playing: boolean; air: number; age: number; own: number; pos: number; speed: number; sync: boolean; known?: string; cues: [number, string][]; gear?: Gear };
+export type Deck = { no: number; loaded: boolean; title: string; artist: string; bpm: number; key: string; gone: number | null; left: number | null; fader: number | null; id: string; genre: string; secs: number; playing: boolean; air: number; age: number; own: number; pos: number; speed: number; sync: boolean; eq?: { low: number; mid: number; high: number }; known?: string; cues: [number, string][]; gear?: Gear };
 /** What rekordbox shows and a controller without a screen cannot. */
 export type Gear = { loop?: string; looping?: boolean; slip?: boolean | null; quantize?: boolean | null; lock?: boolean | null; master?: boolean | null; range?: string; knobs?: [string, number][]; off?: string[] };
 export type Fx = { name: string; beats: string; on?: boolean; to?: string[] };
@@ -33,20 +33,22 @@ export type Ev = { n: number; kind: string; who?: string; name?: string; text?: 
 export type Sky = { city: string; region: string; hour: number; clock: string; rain: number; snow: number; cloud: number; up: number; down: number; temp: number | null };
 export type State = { step: number;
   fx?: Fx[];
-  ear: { bass: number; mid: number; treble: number; energy: number; bpm: number; phase: number; build: number; section: string; sure: number };
+  ear: { bass: number; mid: number; treble: number; energy: number; bpm: number; phase: number; build: number; section: string; sure: number; next_drop?: number | null };
   room: { hype: number; fill: number; holds: number; bored: number; pit?: boolean; mix: number; venue: string; place: string; feel: Record<string, number>; why: { t: number; by: number; text: string }[]; strict: number; t: number };
   night: { chapter: string; minutes: number; fans: number; won: number; goals: { id: string; text: string; fans: number; far: number }[]; done: number; next: { name: string; at: number } | null; things: Thing[] }; exact: boolean;
-  events: Ev[]; decks: Deck[]; cross: number | null; song: Partial<Song>; heard: { genre?: string; mood?: string; sounds?: string; heard?: boolean }; sky: Sky;
+  events: Ev[]; decks: Deck[]; cross: number | null; song: Partial<Song> & { move?: string; light?: { figs?: string[]; colours?: string[] } }; heard: { genre?: string; mood?: string; sounds?: string; heard?: boolean }; sky: Sky;
   sound: { kind: string; detail: string; problem: string; live: boolean }; screen: string; flx4: string; ai: { on: boolean; problem: string; used: string };
 };
 export type Thing = { id: string; name: string; at: number; have: boolean };
 export type Row = Song & { no: number; shown: string };
 export type OpenList = { name: string; count: number; pick: number | null; from: number; to: number; rows: Row[]; problem: string };
 export type Person = { id: string; name: string; about: string; likes: string[]; dislikes: string[] };
-export type Setup = { version: string; rekordbox: boolean; allowed: boolean; screen: string; sound: { kind: string; detail: string; problem: string }; flx4: string; songs: number; library: string; key: boolean; keys: string | null; look: boolean; list: string; ai: boolean; ai_problem: string; settings: { calm: boolean; city: City | null; welcomed?: boolean; strict: number; noise: number; closeups: boolean; rig: number; tall?: boolean } };
+export type Photo = { title: string; at: number; src: string };
+export type Made = { figs: string[]; colours: string[]; speed: number; beams: number; seed: number; text: string };
+export type Setup = { version: string; rekordbox: boolean; allowed: boolean; screen: string; sound: { kind: string; detail: string; problem: string }; flx4: string; songs: number; library: string; key: boolean; keys: string | null; look: boolean; list: string; ai: boolean; ai_problem: string; settings: { calm: boolean; city: City | null; welcomed?: boolean; strict: number; noise: number; closeups: boolean; rig: number; late?: number; tall?: boolean } };
 export type City = { name: string; region: string; lat: number; lon: number; zone: string };
 export type Played = { title: string; artist: string; bpm: number; key: string; genre: string; at: number; secs: number; avg: number | null; moved: number };
-export type Recap = { id?: string; when?: string; city?: string; notes?: string[]; review?: string; fans?: number; minutes: number; songs: Played[]; average: number; peak: number; best: Played | null; lost: Played | null; curve: [number, number][]; venue: string };
+export type Recap = { id?: string; when?: string; city?: string; notes?: string[]; chat?: { who: string; name: string; text: string }[]; review?: string; fans?: number; minutes: number; songs: Played[]; average: number; peak: number; best: Played | null; lost: Played | null; curve: [number, number][]; venue: string };
 
 const pics = new Map<string, Promise<string>>();
 export const picture = (id: string) => { let p = pics.get(id); if (!p) { if (pics.size > 500) pics.clear(); pics.set(id, (p = call<string>("art", id).then((r) => (r.ok ? r.data : "")))); } return p; };

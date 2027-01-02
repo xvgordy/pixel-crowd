@@ -13,19 +13,24 @@ const shaded = (v: View, k: Look): Look => ({ ...k, skin: v.dim(k.skin), hair: v
 /** Where the follow spot points: across and down, as shares of the picture. */
 export function follow(s: Scene, t: number): [number, number] | null { const f = (t - s.at) / s.secs, x = s.seed % 2 ? f : 1 - f; return s.what === "surf" ? [x * 1.24 - .12, .52] : s.what === "conga" ? [(x * 1.7 - .35) - (s.seed % 2 ? 1 : -1) * .1, .72] : s.what === "battle" ? [.5, .66] : s.what === "pizza" ? [x * 1.3 - .15, .46] : s.what === "cat" ? [x, .96] : null; }
 /** Where in the crowd a scene is drawn, so that nearer people stand in front of it. */
-export const DEPTH: Record<string, number> = { surf: .88, conga: .74, ball: 1, pizza: .22, cat: 2 };
+export const DEPTH: Record<string, number> = { surf: .88, conga: .9, ball: 1, pizza: .36, cat: 2 };
 
+/** Where a line of people or the pizza is right now: the middle, half its length, how deep in the room, and how much room it needs. */
+export function through(s: Scene, t: number, w: number): [number, number, number, number] {
+  const f = (t - s.at) / s.secs, dir = s.seed % 2 ? 1 : -1, across = dir > 0 ? f : 1 - f; if (s.what === "pizza") return [across * 1.3 - .15 + dir * .03, 30 / w, .36, .1];
+  const tall = (22 + .9 * 47) * .5 / w; return [across * 1.7 - .35 - dir * 4 * tall + dir * .03, 5.4 * tall, .9, .14];
+}
 export function scene(v: View, s: Scene) {
   const a = v.t - s.at, f = a / s.secs, dir = s.seed % 2 ? 1 : -1, across = dir > 0 ? f : 1 - f, { g, w } = v, glow: Glow = [];
   if (s.what === "surf") {
     const x = Math.round((across * 1.24 - .12) * w), y = Math.round(v.feet(.6) - v.tall(.6) * 1.6 + Math.sin(v.t * 5) * 2), k = shaded(v, anyone(s.seed + 7));
     g.save(); g.translate(x, y); g.rotate(-Math.PI / 2 * dir); person(g, 0, 24, 47, k, { ...still, al: "up", ar: "up", mouth: "open", l: Math.max(0, Math.sin(v.t * 9)) * 2, r: Math.max(0, -Math.sin(v.t * 9)) * 2 }, glow); g.restore();
   } else if (s.what === "conga") {
-    for (let i = 8; i >= 0; i--) { const z = .74, b = v.beat + i * .5, x = (across * 1.7 - .35) * w - dir * i * v.tall(z) * .5; if (x > -30 && x < w + 30) person(g, x, v.feet(z), v.tall(z), shaded(v, anyone(s.seed + i * 13)), { ...still, dy: Math.abs(Math.sin(b * Math.PI)) * 2.4, dx: Math.sin(b * Math.PI) * 1.6, l: Math.max(0, Math.sin(b * Math.PI)) * 3, r: Math.max(0, -Math.sin(b * Math.PI)) * 3, al: i ? "out" : "up", ar: i ? "out" : "up", mouth: "open" }, glow); }
+    for (let i = 8; i >= 0; i--) { const z = .9, b = v.beat + i * .5, x = (across * 1.7 - .35) * w - dir * i * v.tall(z) * .5; if (x > -30 && x < w + 30) person(g, x, v.feet(z), v.tall(z), shaded(v, anyone(s.seed + i * 13)), { ...still, dy: Math.abs(Math.sin(b * Math.PI)) * 2.4, dx: Math.sin(b * Math.PI) * 1.6, l: Math.max(0, Math.sin(b * Math.PI)) * 3, r: Math.max(0, -Math.sin(b * Math.PI)) * 3, al: i ? "out" : "up", ar: i ? "out" : "up", mouth: "open", turn: dir > 0 ? "right" : "left", stride: Math.cos(b * Math.PI) * .8 }, glow); }
   } else if (s.what === "ball") ball(v, a, s.secs, s.seed);
   else if (s.what === "pizza") {
-    const z = .2, x = (across * 1.3 - .15) * w, h = v.tall(z) * 1.05, y = v.feet(z), step = Math.sin(v.t * 9), k: Look = { ...anyone(3), top: "#c8433f", cut: 1, kind: 0 };
-    person(g, x, y, h, shaded(v, k), { ...still, l: Math.max(0, step) * 2, r: Math.max(0, -step) * 2, ar: "up", al: "up" }, glow); R(g, v.dim("#c8433f"), x - h * .15, y - h * 1.02, h * .3, 2);
+    const z = .36, x = (across * 1.3 - .15) * w, h = v.tall(z) * 1.05, y = v.feet(z), step = Math.sin(v.t * 9), k: Look = { ...anyone(3), top: "#c8433f", cut: 1, kind: 0 };
+    person(g, x, y, h, shaded(v, k), { ...still, l: Math.max(0, step) * 2, r: Math.max(0, -step) * 2, ar: "up", al: "up", turn: dir > 0 ? "right" : "left", stride: Math.cos(v.t * 9) * .8 }, glow); R(g, v.dim("#c8433f"), x - h * .15, y - h * 1.02, h * .3, 2);
     for (let i = 0; i < 4; i++) { R(g, v.dim(i % 2 ? "#d9b98a" : "#f4e9d8"), x - h * .26, y - h * 1.12 - i * 3, h * .52, 3); }
   } else if (s.what === "cat") cat(v, across, dir, f);
   else if (s.what === "photo" && a > 1 && a < 1.5) { const x = w * (.25 + (s.seed % 50) / 100), y = v.feet(.6) - v.tall(.6) * .7; g.globalAlpha = .8 * (1 - (a - 1) * 2); R(g, "#ffffff", x - 5, y - 1, 11, 3); R(g, "#ffffff", x - 1, y - 5, 3, 11); g.globalAlpha = 1; }

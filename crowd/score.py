@@ -20,7 +20,7 @@ def _soft(x: np.ndarray, n: int) -> np.ndarray:
 
 class Score:
     def __init__(self, d: dict):
-        band = lambda k: (np.frombuffer(d[k].encode(), np.uint8).astype(np.float32) - 48) / 15
+        band = lambda k: (np.frombuffer(d[k].encode(), np.uint8).astype(np.float32) - 48) / d.get("top", 15)
         self.rate, self.low, self.mid, self.high = d["rate"], band("low"), band("mid"), band("high")
         self.beats, self.ones = d["beats"], d["ones"]
         n = len(self.low)

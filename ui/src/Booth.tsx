@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { PART, fetchDetail } from "./Waves";
 import { type Deck, type Fx, type Gear, type State, call, clock, picture } from "./api";
 
 export function Art({ id, name }: { id: string; name: string }) {
@@ -8,18 +9,20 @@ export function Art({ id, name }: { id: string; name: string }) {
 }
 
 function Wave({ deck }: { deck: Deck }) {
-  const ref = useRef<HTMLCanvasElement>(null), [w, setW] = useState<{ h: number[]; c: number[] } | null>(null);
+  const ref = useRef<HTMLCanvasElement>(null), [w, setW] = useState<{ h: number[]; c: number[] } | null>(null), [map, setMap] = useState<{ parts: [number, string][]; drops?: [number, number][] } | null>(null);
+  useEffect(() => { let on = true; setMap(null); if (deck.id) void fetchDetail(deck.id).then((d) => on && setMap(d)); return () => { on = false; }; }, [deck.id]);
   useEffect(() => { let on = true; setW(null); if (deck.id) void call<{ h: number[]; c: number[] }>("wave", deck.id).then((r) => on && r.ok && setW(r.data)); return () => { on = false; }; }, [deck.id]);
   const total = (deck.gone ?? 0) + (deck.left ?? 0) || deck.secs, at = total ? Math.min(1, (deck.gone ?? 0) / total) : 0;
   useEffect(() => {
-    const c = ref.current; if (!c) return; const r = devicePixelRatio || 1, W = (c.width = c.clientWidth * r), H = (c.height = c.clientHeight * r), g = c.getContext("2d")!, step = 4 * r, n = Math.floor(W / step), main = getComputedStyle(c).color;
+    const c = ref.current; if (!c) return; const r = devicePixelRatio || 1, W = (c.width = c.clientWidth * r), H0 = (c.height = c.clientHeight * r), H = H0 - 7 * r, g = c.getContext("2d")!, step = 4 * r, n = Math.floor(W / step), main = getComputedStyle(c).color;
     for (let i = 0; i < n; i++) {
       const j = Math.floor((i / n) * (w?.h.length || 1)), v = w?.h.length ? w.h[j] : .1, hh = Math.max(2 * r, Math.round(v * H / (2 * r)) * 2 * r);
       g.globalAlpha = i / n < at ? .32 : 1; g.fillStyle = main; g.fillRect(i * step, H - hh, step - r, hh);
       if (w?.h.length) { const low = Math.round(hh * w.c[j] / (2 * r)) * 2 * r; g.globalAlpha *= .55; g.fillStyle = "#f4e9d8"; g.fillRect(i * step, H - low * .5, step - r, low * .5); }
     }
-    g.globalAlpha = 1; g.fillStyle = "#f4e9d8"; g.fillRect(Math.round(at * W) - r, 0, 2 * r, H);
-  }, [w, Math.round(at * 400)]);
+    if (map && total) { map.parts.forEach(([s, name], i) => { const a = (s / total) * W, b = ((map.parts[i + 1]?.[0] ?? total) / total) * W; g.globalAlpha = b / W < at ? .35 : 1; g.fillStyle = PART[name] ?? "#9a88c0"; g.fillRect(a, H0 - 4 * r, b - a - r, 4 * r); }); g.globalAlpha = 1; g.fillStyle = "#fff7d6"; for (const [s] of map.drops ?? []) g.fillRect((s / total) * W - r, 0, 2 * r, H0); }
+    g.globalAlpha = 1; g.fillStyle = "#ffffff"; g.fillRect(Math.round(at * W) - 1.5 * r, 0, 3 * r, H0);
+  }, [w, map, Math.round(at * 400)]);
   return <canvas ref={ref} className="wave" aria-hidden />;
 }
 

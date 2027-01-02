@@ -203,3 +203,31 @@ def test_the_place_in_the_song_is_exact(tmp_path):
     for i in range(20):
         s.tick([(1, 43.2), (2, 23.7)], t + i * .033)
     assert not s.playing and not s.clock[1]["on"]
+
+def test_moves_in_rekordbox_show_at_once(tmp_path):
+    s = show(tmp_path)
+    t = play(s, deck(1, "Warm Up"), deck(2, "Sunset", 125))
+    s.levels({"cross": .5, "faders": {1: 1.0, 2: 1.0}, "eq": {1: [], 2: []}}, t)
+    s.nudge.clear()
+    s.levels({"cross": .5, "faders": {1: 1.0, 2: 1.0}, "eq": {1: [], 2: []}}, t)
+    assert not s.nudge.is_set()
+    s.levels({"cross": .5, "faders": {1: .2, 2: 1.0}, "eq": {1: [["LOW", -26.0]], 2: []}}, t)
+    assert s.nudge.is_set() and s.air[1] == .2 and s.eq[1]["low"] == 0
+    s.nudge.clear()
+    s.levels({"cross": .5, "faders": {1: .2, 2: 1.0}, "eq": {}}, t)  # a quick look without the knobs
+    assert not s.nudge.is_set() and s.eq[1]["low"] == 0 and s._turned_at == t
+
+
+def test_a_busy_moment_is_not_a_stop(tmp_path):
+    s = show(tmp_path)
+    t = play(s, deck(1, "Warm Up"))
+    at = 2.8
+    for i in range(100):  # looked at a hundred times a second, the clock moving every tenth
+        t += .01
+        s.tick([(1, round(at + int(i / 10) * .1, 1))], t)
+    assert s.playing == {1}
+    s.tick([(1, 3.7)], t + .35)  # the Mac was busy for a third of a second
+    assert s.playing == {1}
+    for i in range(40):
+        s.tick([(1, 3.7)], t + .36 + i * .01)
+    assert s.playing == set()

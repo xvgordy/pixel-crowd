@@ -1,9 +1,11 @@
-/** Draws one dancer, facing you. Measured on a grid 16 wide and 32 tall, then fitted to any height in whole pixels. */
+/** Draws one dancer: facing you, from the side or from behind. Measured on a grid 16 wide and 32 tall, then fitted to any height in whole pixels. */
 import { type Extra, behind, bodyOf, feet, headOf, held, legsOf, sheet } from "./outfits";
 import { type G, blend, dice } from "./px";
 
 export type Arm = "down" | "half" | "up" | "out" | "clap" | "phone" | "cup" | "wave" | "thumb";
-export type Pose = { dx: number; dy: number; low: number; hx: number; hy: number; l: number; r: number; al: Arm; ar: Arm; eyes: "open" | "shut" | "wide"; mouth: "flat" | "smile" | "open" | "sad" };
+export type Turn = "" | "left" | "right" | "away";
+/** `stride` is how far apart the legs are, seen from the side. */
+export type Pose = { turn?: Turn; stride?: number; dx: number; dy: number; low: number; hx: number; hy: number; l: number; r: number; al: Arm; ar: Arm; eyes: "open" | "shut" | "wide"; mouth: "flat" | "smile" | "open" | "sad" };
 export type Look = { skin: string; hair: string; cut: number; top: string; legs: string; shoes: string; kind: number; id?: string; wide?: number } & Extra;
 export type Glow = { x: number; y: number; w: number; h: number; c: string }[];
 
@@ -40,15 +42,19 @@ export function person(g: G, x: number, y: number, h: number, k: Look, p: Pose, 
     g.fillStyle = c; g.fillRect(x0, y0, Math.max(1, x1 - x0), Math.max(1, y1 - y0));
   };
   const shine = (ax: number, ay: number, aw: number, ah: number, c: string) => glow.push({ x: Math.round(ox + ax * u), y: Math.round(by + (ay + drop) * u), w: Math.max(1, Math.round(aw * u)), h: Math.max(1, Math.round(ah * u)), c }), seed = k.hair.charCodeAt(2) + k.top.charCodeAt(3);
+  const s1 = p.turn === "right" ? 1 : p.turn === "left" ? -1 : 0, gone = p.turn === "away", step = (p.stride ?? 0) * s1 * 3.5;
+  const at = (side: number, more = 0) => (s1 ? -1.9 - more / 2 - side * step - side * .5 * s1 : side < 0 ? -4.2 - more : .4);
   behind(k, F);
   // legs do not sink with the body, they fold
   const leg = (side: number, lift: number) => {
-    const x0 = Math.round(ox + (side < 0 ? -4.2 : .4) * u * w - p.low * side * -1.5 * u), ww = Math.max(1, Math.round(3.8 * u * w)), top = Math.round(by + (-11.5 + drop) * u), bot = Math.round(y - p.dy * u - lift * u);
-    g.fillStyle = side < 0 ? k.legs : dark(k.legs, .2); g.fillRect(x0, top, ww, Math.max(1, bot - top));
-    g.fillStyle = k.shoes; const sh = Math.max(1, Math.round(1.7 * u)); g.fillRect(x0 - (side < 0 ? 1 : 0), bot - sh, ww + 1, sh);
+    const x0 = Math.round(ox + at(side) * u * w - p.low * side * -1.5 * u), ww = Math.max(1, Math.round(3.8 * u * w)), top = Math.round(by + (-11.5 + drop) * u), bot = Math.round(y - p.dy * u - lift * u);
+    g.fillStyle = side < 0 ? k.legs : dark(k.legs, .2);
+    if (s1 && Math.abs(step) > .6) { const knee = Math.round(top + (bot - top) * .45), hip = Math.round(ox + (-1.9 - side * step * .35) * u * w); g.fillRect(Math.min(hip, x0 + (x0 < hip ? 1 : 0)), top, ww + Math.min(2, Math.abs(hip - x0)), Math.max(1, knee - top)); g.fillRect(x0, knee, ww, Math.max(1, bot - knee)); } // the thigh starts at the hip, the foot is ahead or behind
+    else g.fillRect(x0, top, ww, Math.max(1, bot - top));
+    g.fillStyle = k.shoes; const sh = Math.max(1, Math.round(1.7 * u)); g.fillRect(x0 - (s1 ? (s1 < 0 ? 1 : 0) : side < 0 ? 1 : 0), bot - sh, ww + 1, sh);
   };
   leg(-1, p.l); leg(1, p.r);
-  if (k.leg) feet(k, (side, c, up, hh, more) => { const lift = side < 0 ? p.l : p.r, x0 = Math.round(ox + (side < 0 ? -4.2 - more : .4) * u * w - p.low * side * -1.5 * u), y1 = Math.round(y - p.dy * u - lift * u - up * u), hh2 = Math.max(1, Math.round(hh * u)); g.fillStyle = side < 0 ? c : dark(c, .16); g.fillRect(x0, y1 - hh2, Math.max(1, Math.round((3.8 + more) * u)), hh2); });
+  if (k.leg) feet(k, (side, c, up, hh, more) => { const lift = side < 0 ? p.l : p.r, x0 = Math.round(ox + at(side, more) * u * w - p.low * side * -1.5 * u), y1 = Math.round(y - p.dy * u - lift * u - up * u), hh2 = Math.max(1, Math.round(hh * u)); g.fillStyle = side < 0 ? c : dark(c, .16); g.fillRect(x0, y1 - hh2, Math.max(1, Math.round((3.8 + more) * u)), hh2); });
 
   const arm = (side: number, a: Arm) => {
     const s = side, X = (v: number, ww: number) => (s < 0 ? -v - ww : v), sleeve = k.kind === 1 || k.body === "tank" || k.body === "ring" || k.body === "towel" ? k.skin : dark(k.top, s > 0 ? .3 : .12), skin = k.skin;
@@ -64,15 +70,26 @@ export function person(g: G, x: number, y: number, h: number, k: Look, p: Pose, 
     } else { const t = a === "wave" ? 2 : .6; F(sleeve, X(4.6, 2.3), -24.4, 2.3, 6); F(skin, X(4.6 + t * .5, 2), -29.6, 2, 5.6); F(lite(skin), X(4.4 + t, 2.4), -32, 2.4, 2.6); }
   };
   const back = (a: Arm) => a === "down" || a === "out";
-  if (back(p.al)) arm(-1, p.al);
-  if (back(p.ar)) arm(1, p.ar);
+  /** From the side: a bent arm that swings against the legs, held out in front, or up in the air. */
+  const swing = (near: boolean) => {
+    const a = near ? p.al : p.ar, bare = k.kind === 1 || k.body === "tank" || k.body === "ring" || k.body === "towel", sleeve = bare ? dark(k.skin, near ? .08 : .3) : dark(k.top, near ? .16 : .4), skin = near ? k.skin : dark(k.skin, .25), sw = (near ? -1 : 1) * step * .55, X = (v: number, ww: number) => (s1 < 0 ? -v - ww : v);
+    if (a === "up" || a === "wave" || a === "phone") { F(sleeve, X(near ? -3.4 : 1.4, 2.3), -24.2, 2.3, 5.6); F(skin, X(near ? -3.8 : 2, 2), -30.4, 2, 6.4); F(skin, X(near ? -4 : 2.2, 2.2), -33, 2.2, 2.8); if (a === "phone") shine(X(near ? -4 : 2, 2.4), -35.6, 2.4, 3.4, "#bfe4ff"); }
+    else if (a === "out" || a === "clap") { const yy = near ? -19.6 : -20.8; F(sleeve, X(-.6, 4), yy, 4, 2.3); F(skin, X(3.4, 4.4), yy + .1, 4.4, 2); }
+    else if (a === "down" && !p.stride) { F(sleeve, -1.1, -20.4, 2.3, 5); F(skin, -.9, -15.4, 1.9, 4.6); }
+    else { F(sleeve, -1.2 + sw, -20.4, 2.4, 4.8); F(skin, X(.1, 3.6) + sw, -16.8, 3.6, 1.9); F(skin, X(2.4, 1.9) + sw, -19, 1.9, 2.6); }
+  };
+  if (s1) swing(false);
+  else { if (back(p.al)) arm(-1, p.al); if (back(p.ar)) arm(1, p.ar); }
 
   // body
-  F(k.top, -4.6, -21, 9.2, 10.2); F(dark(k.top), 2.4, -21, 2.2, 10.2);
-  if (k.kind === 2) { F(lite(k.top), -4.6, -18, 7, 1.2); F(lite(k.top), -4.6, -15.2, 7, 1.2); }
+  if (s1) { F(k.top, -3.5, -21, 7, 10.2); F(dark(k.top), s1 > 0 ? -3.5 : 1.7, -21, 1.8, 10.2); } else { F(k.top, -4.6, -21, 9.2, 10.2); F(dark(k.top), 2.4, -21, 2.2, 10.2); }
+  if (s1) { if (k.kind === 2) { F(lite(k.top), -3.5, -18, 7, 1.2); F(lite(k.top), -3.5, -15.2, 7, 1.2); } }
+  else if (k.kind === 2) { F(lite(k.top), -4.6, -18, 7, 1.2); F(lite(k.top), -4.6, -15.2, 7, 1.2); }
+  else if (gone) { if (k.kind === 3) F(lite(k.top), -3, -18.6, 6, 4.6); }
   else if (k.kind === 3) F(lite(k.top), -1.8, -18.6, 3.4, 3);
   else if (k.kind === 4) { F(dark(k.top, .5), -.5, -21, 1, 10.2); F(k.id ? k.top : "#e9e2d0", -1.6, -21, 1.1, 4); }
-  legsOf(k, F); bodyOf(k, F, shine, t, seed);
+  const B: typeof F = s1 ? (c, ax, ay, aw, ah) => { const a0 = Math.max(-3.9, ax * .8), a1 = Math.min(3.9, (ax + aw) * .8); if (a1 > a0) F(c, a0, ay, a1 - a0, ah); } : gone ? (c, ax, ay, aw, ah) => { if (aw >= 1.2 || ah > 8) F(c, ax, ay, aw, ah); } : F;
+  legsOf(k, B); bodyOf(k, B, shine, t, seed);
   F(dark(k.skin, .22), -1.6, -22.6, 3.2, 2);
 
   // head
@@ -80,11 +97,19 @@ export function person(g: G, x: number, y: number, h: number, k: Look, p: Pose, 
   if (k.cut === 2 || k.cut === 3) H(dark(k.hair, .15), -4.8, -30, 9.6, k.cut === 2 ? 11 : 7.6);
   if (k.cut === 5) { H(dark(k.hair, .1), -1.6, -35, 3.4, 3.4); }
   H(k.skin, -3.9, -30.4, 7.8, 8.4); H(dark(k.skin, .16), 2.4, -29, 1.5, 7);
-  H(k.skin, -4.6, -27, .8, 2); H(dark(k.skin, .16), 3.8, -27, .8, 2);
+  if (!s1 && !gone) { H(k.skin, -4.6, -27, .8, 2); H(dark(k.skin, .16), 3.8, -27, .8, 2); }
   if (k.cut !== 4) { H(k.hair, -4.2, -31.8, 8.4, 2.8); H(k.hair, -4.2, -30, 1.4, k.cut === 0 ? 1.5 : 3.4); H(dark(k.hair, .2), 2.8, -30, 1.4, k.cut === 0 ? 1.5 : 3.4); if (k.cut === 1) H(k.hair, -3, -29.4, 3.6, 1.2); H(lite(k.hair), -2.4, -31.8, 2.6, .9); }
   else { H(k.hair, -4.4, -28.6, 1.2, 3.4); H(k.hair, 3.2, -28.6, 1.2, 3.4); H(lite(k.skin), -2, -30.4, 2.4, .9); }
   const ink = "#1a1018";
-  if (h > 23) {
+  /** Only what is on the side of the face that can be seen. */
+  const E: typeof H = !s1 ? H : (c, ax, ay, aw, ah) => { if (ay < -29.4) return H(c, ax, ay, aw, ah); const a0 = s1 > 0 ? Math.max(ax, .2) : ax, a1 = s1 > 0 ? ax + aw : Math.min(ax + aw, -.2); if (a1 > a0) H(c, a0, ay, a1 - a0, ah); };
+  const seen: typeof H = gone ? (c, ax, ay, aw, ah) => { if (ay + ah < -28.4) H(c, ax, ay, aw, ah); } : E, hush = gone ? () => {} : shine;
+  if (gone) { if (k.cut === 4) { H(dark(k.skin, .08), -3.9, -30.4, 7.8, 8.4); H(k.hair, -4.2, -27.6, 8.4, 2.6); } else { H(k.hair, -4.2, -31, 8.4, k.cut === 2 ? 11 : k.cut === 0 ? 5 : 6.6); H(dark(k.hair, .2), 2.6, -30, 1.6, k.cut === 0 ? 4 : 5.6); if (k.cut !== 2) H(dark(k.skin, .2), -2, -23.6, 4, 1.6); } }
+  else if (s1) {
+    if (k.cut !== 4) { const ww = 4, x0 = s1 > 0 ? -4.2 : .2; H(k.hair, x0, -31, ww, k.cut === 2 ? 11 : k.cut === 0 ? 4 : 6.2); H(dark(k.hair, .2), s1 > 0 ? -4.2 : 2.8, -30, 1.4, k.cut === 0 ? 3 : 5.2); } H(dark(k.skin, .14), s1 > 0 ? -.6 : -.5, -27, 1.1, 2); // hair at the back, an ear
+    H(k.skin, s1 > 0 ? 3.8 : -4.8, -26.4, 1, 1.5); // a nose
+    if (h > 23) { const o = (v: number, ww: number) => (s1 > 0 ? v : -v - ww); if (p.eyes === "shut") H(ink, o(1.4, 1.9), -26.2, 1.9, .7); else { const e = p.eyes === "wide" ? 2.2 : 1.6; if (big) H("#ffffff", o(1.3, 1.9), -27.4, 1.9, e); H(ink, o(big ? 2.1 : 1.8, 1.1), -27.2, 1.1, e); } if (p.mouth === "open") H("#7c1f2c", o(1.8, 2), -25, 2, 2); else H(ink, o(2, 1.8), -24.2, 1.8, .7); }
+  } else if (h > 23) {
     if (p.eyes === "shut") { H(ink, -2.6, -26.2, 1.9, .7); H(ink, .8, -26.2, 1.9, .7); }
     else { const e = p.eyes === "wide" ? 2.2 : 1.6; if (big) { H("#ffffff", -2.7, -27.4, 1.9, e); H("#ffffff", .8, -27.4, 1.9, e); H(ink, -2.1, -27.2, 1.1, e); H(ink, 1.2, -27.2, 1.1, e); } else { H(ink, -2.2, -27.2, 1.2, e); H(ink, 1.1, -27.2, 1.2, e); } }
     const m = p.mouth;
@@ -93,11 +118,11 @@ export function person(g: G, x: number, y: number, h: number, k: Look, p: Pose, 
     else if (m === "sad") { H(ink, -1.2, -24.4, 2.4, .8); if (big) { H(ink, -1.9, -23.7, .8, .8); H(ink, 1.1, -23.7, .8, .8); } }
     else H(ink, -1.2, -24.1, 2.2, .7);
   }
-  if (k.id) props(k.id, F, H, glow, shine, p);
-  headOf(k, H, shine, hx, hy, t, seed);
+  if (k.id) props(k.id, B, seen, glow, hush, p);
+  headOf(k, H, hush, hx, hy, t, seed, gone ? null : E);
   if (k.body === "ghost") sheet(H);
-  if (!back(p.al)) arm(-1, p.al);
-  if (!back(p.ar)) arm(1, p.ar);
+  if (s1) swing(true);
+  else { if (!back(p.al)) arm(-1, p.al); if (!back(p.ar)) arm(1, p.ar); }
   if (k.carry) { const up = p.ar === "up" || p.ar === "wave"; held(g, k.carry, ox + (up ? 5.6 : 6.2) * u, by + ((up ? -31 : -15.5) + drop) * u, u, t, beat, glow, dim); }
   return by + (-33 + drop + hy) * u;
 }

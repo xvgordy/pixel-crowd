@@ -31,7 +31,7 @@ def write(tmp_path):
 
 def test_detail(tmp_path):
     d = detail(write(tmp_path))
-    assert d["rate"] == 37.5 and len(d["low"]) == len(d["mid"]) == 750 and d["low"][0] == "?" and d["low"][10] < "3" and "3" < d["high"][5] < "6" and d["mid"][3] == "0"
+    assert d["rate"] == 75 and d["top"] == 31 and len(d["low"]) == len(d["mid"]) == 1500 and d["low"][0] == "O" and d["low"][20] < "7" and "6" < d["high"][10] < "=" and d["mid"][3] == "0"
     assert d["beats"][:3] == [0, 500, 1000] and d["ones"][:3] == [0, 2000, 4000]
     assert d["parts"] == [[0.0, "Intro"], [4.0, "Up"], [8.0, "Chorus"]]
 

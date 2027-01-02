@@ -1,6 +1,6 @@
 # Pixel Crowd
 
-A pixel art crowd that dances to your set. It reads your decks from rekordbox, so they know when the drop is coming, cheer a clean blend and let you know when you train wreck.
+A pixel art crowd that dances to your set. It reads your decks from rekordbox, so they know when the drop is coming, cheer a clean blend and let you know when you train wreck. Every drop gets its own laser show, and you can design them yourself. Open a pit and they run in circles until it lands.
 
 ![Pixel Crowd](screenshot.png)
 
@@ -17,7 +17,14 @@ A DDJ-FLX4 is picked up when it's plugged in. Other controllers work through wha
 
 ## Privacy
 
-Your library is only read, from a copy, and stays on your Mac. If you pick a city, the weather comes from Open-Meteo. If you add your own NVIDIA key, about ten seconds of audio go to NVIDIA twice a minute so the crowd can comment on it, and asking for notes on a set sends its tempos, keys and genres, not the song names. It's off without a key.
+Your library is only read, from a copy, and stays on your Mac. If you pick a city, the weather comes from Open-Meteo. If you add your own NVIDIA key, the crowd uses it for four things:
+
+- the title, artist, tempo and genre of songs you load or point at, once each, so they know how to take them
+- about ten seconds of audio twice a minute, so they can comment on it
+- notes on a set: its tempos, keys and genres, not the song names
+- the group chat after a set: its song names and how the crowd felt
+
+It's off without a key.
 
 To check a download, compare it with the SHA-256 on the release page:
 

@@ -82,8 +82,9 @@ export function bodyOf(k: Look & Extra, F: D, shine: S, t: number, seed: number)
 /** A bed sheet with two holes. It hides everything. */
 export function sheet(H: D) { H("#f1ecf7", -5, -32, 10, 27); H("#f1ecf7", -6, -24, 12, 18); H("#cfc6de", 3, -30, 3, 24); for (const x of [-6, -2, 2]) H("#f1ecf7", x, -6, 2.4, 3); H("#1a1018", -2.8, -27.4, 1.9, 2.8); H("#1a1018", .9, -27.4, 1.9, 2.8); H("#1a1018", -.8, -23, 1.6, 1.8); }
 
-export function headOf(k: Look & Extra, H: D, shine: S, hx: number, hy: number, t: number, seed: number) {
-  const a = k.accent!, S = (x: number, y: number, w: number, h: number, c: string) => shine(x + hx, y + hy, w, h, c);
+/** Glasses and masks. */
+function eyesOf(k: Look & Extra, H: D, S: (x: number, y: number, w: number, h: number, c: string) => void, t: number, seed: number) {
+  const a = k.accent!;
   switch (k.eye) {
     case "shades": H("#15131c", -4, -28, 8, 1); H("#15131c", -3.4, -28, 2.9, 2.5); H("#15131c", .5, -28, 2.9, 2.5); H("#5b6a8a", -2.9, -27.6, .8, .7); break;
     case "slim": H("#15131c", -3.6, -27.6, 7.2, 1.4); break;
@@ -95,6 +96,10 @@ export function headOf(k: Look & Extra, H: D, shine: S, hx: number, hy: number, 
     case "mask": H(a, -4, -28.6, 8, 3); H("#15131c", -2.5, -27.6, 1.5, 1.3); H("#15131c", 1, -27.6, 1.5, 1.3); H(a, -5, -30, 1.4, 1.8); H(a, 3.6, -30, 1.4, 1.8); break;
     case "year": H("#ffd84a", -4.2, -28.6, 3.6, 3.2); H("#ffd84a", .6, -28.6, 3.6, 3.2); H("#1a1018", -3.2, -27.8, 1.6, 1.6); H("#1a1018", 1.6, -27.8, 1.6, 1.6); break;
   }
+}
+export function headOf(k: Look & Extra, H: D, shine: S, hx: number, hy: number, t: number, seed: number, E: D | null = H) {
+  const a = k.accent!, S = (x: number, y: number, w: number, h: number, c: string) => shine(x + hx, y + hy, w, h, c);
+  if (E) eyesOf(k, E, S, t, seed);
   switch (k.hat) {
     case "beanie": H(a, -4.4, -33, 8.8, 3.6); H(dk(a, .2), -4.6, -30.4, 9.2, 1.7); H(lt(a, .4), -1.1, -34.4, 2.2, 1.7); break;
     case "cap": H(a, -4.4, -33, 8.8, 3.2); H(dk(a, .3), -5, -30.2, 7, 1.2); break;

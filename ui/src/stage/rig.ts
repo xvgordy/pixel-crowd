@@ -1,10 +1,20 @@
 /** The show rig of each place: lasers, smoke, fire and the like, played by the song itself.
  *  Smoke gathers in a quiet part, puffs come closer together while the tension builds, everything holds still for the last beat, and the drop sets it all off. */
-import { type G, R, blend, clamp, dice } from "./px";
+import { type G, R, blend, clamp, dice, letters, wide } from "./px";
+import { mix } from "./habits";
 
 type What = "flame" | "jet" | "spark" | "water" | "bubble" | "snow";
 /** The figures lasers can draw. Every place that has lasers uses its own few. */
-type Fig = "sheet" | "close" | "fan" | "swap" | "bunch" | "wave" | "tunnel" | "rain" | "scissors" | "star" | "grid" | "flick" | "climb" | "count";
+type Fig = "sheet" | "close" | "fan" | "swap" | "bunch" | "wave" | "tunnel" | "rain" | "scissors" | "star" | "grid" | "flick" | "climb" | "count" | "own";
+/** One drop's own laser show. `hits` are the sixteen steps of its bar, from the song's own kicks. */
+export type Cue = { figs: Fig[]; colours: string[]; speed: number; beams: number; seed: number; text: string; hits?: number[] };
+export const HUE: Record<string, string> = { red: "#ff3b57", orange: "#ff8a3b", gold: "#ffd23b", lime: "#b6ff3b", green: "#4fff8a", mint: "#4fffd2", ice: "#4fd8ff", blue: "#4f7dff", violet: "#a06bff", pink: "#ff4fc3", white: "#f2f4ff" };
+/** What a drop gets when nobody made something for it: always the same for this drop, and like no other. */
+export function signature(song: string, drop: number, genre = "", idea?: { figs?: string[]; colours?: string[] }): Cue {
+  let h = 7; for (const c of song) h = (Math.imul(h, 31) + c.charCodeAt(0)) | 0; const r = (n: number) => mix(h + drop * 977, n), feel = FEEL.find(([x]) => x.test(genre)), pool: Fig[] = [...(feel?.[1] ?? (["fan", "swap", "wave", "scissors", "tunnel"] as Fig[]))].filter((f) => f !== "grid" && f !== "flick"), names = Object.keys(HUE);
+  const a = pool.splice(Math.floor(r(1) * pool.length), 1)[0], b = pool[Math.floor(r(2) * pool.length)], first = Math.floor(r(3) * 10), figs = (idea?.figs?.length ? idea.figs : [a, b]) as Fig[];
+  return { figs: drop % 2 ? [figs[0], "own", figs[1] ?? a] : ["own", ...figs], colours: idea?.colours?.length ? [...idea.colours.slice(drop % idea.colours.length), ...idea.colours.slice(0, drop % idea.colours.length)] : [names[first], names[(first + 3 + Math.floor(r(4) * 4)) % 10]], speed: (feel?.[2] ?? 1) * [.75, 1, 1, 1.5][Math.floor(r(5) * 4)], beams: 6 + Math.floor(r(6) * 4) + Math.min(2, drop), seed: Math.floor(r(7) * 999999), text: "" };
+}
 type Kit = {
   gear: string; // what the place picker says
   rays?: string[]; from?: [number, number][]; beams?: number; figs?: { calm: Fig; build: Fig[]; go: Fig[] };
@@ -50,6 +60,9 @@ type Shot = { what: What; x: number; near: boolean; at: number; power: number; s
 export class Rig {
   amount = .8; // from the settings: 0 is off
   private shots: Shot[] = []; private step = -1; private hitBeat = -999; private mist = 0; private ray = 0; private t = 0; private side = 0; private n = 0; private venue = "";
+  cue: Cue | null = null; private trial: { cue: Cue; at: number } | null = null; private own: Cue | null = null; get hasLasers() { return !!RIGS[this.venue]?.rays; }
+  /** Show one now, for a few seconds, without waiting for the drop. */
+  tryOut(cue: Cue) { this.trial = { cue, at: this.t }; }
   hush = 0; // the held breath before a drop
   private nth = 0; private song = ""; // each drop of a song gets more than the one before
 
@@ -64,7 +77,7 @@ export class Rig {
   /** The drop itself. */
   hit(venue: string, beat: number, power: number, calm: boolean) {
     if (!this.amount || beat - this.hitBeat < 4 && beat >= this.hitBeat) return;
-    this.hitBeat = beat; const kit = RIGS[venue] ?? RIGS.basement; if (kit.rays) this.ray = this.amount * (calm ? .45 : Math.min(1, .8 + .1 * this.nth)); // the lasers come in with the drop, all at once
+    this.hitBeat = beat; this.own = this.cue; const kit = RIGS[venue] ?? RIGS.basement; if (kit.rays) this.ray = this.amount * (calm ? .45 : Math.min(1, .8 + .1 * this.nth)); // the lasers come in with the drop, all at once
     kit.hit.slice(0, 1 + this.nth + +(power > .7)).forEach((w) => this.fire(w, (.6 + power * .5) * (calm ? .5 : 1), calm ? "far" : "all", kit)); this.nth++;
   }
   move(dt: number, t: number, beat: number, m: Music, venue: string, calm: boolean) {
@@ -109,7 +122,7 @@ export class Rig {
         for (let i = 0; i < 7; i++) { const q = (f * 1.3 + r()) % 1; g.globalAlpha = (1 - q) * .9; R(g, c[1], x + (r() - .5) * 34 * q * k, base - top * (.6 + q * .7), 1, 1); }
       } else if (s.what === "jet") {
         const lean = near ? dir * .35 : 0, from = kit.above ? 8 : base, sign = kit.above ? -1 : 1;
-        for (let i = 0; i < 40; i++) { const q = a * 2.5 - i * .021 - r() * .08; if (q <= 0) continue; const z = 1 - Math.exp(-q * 1.7), up = z * h * .5 * s.power * k, sz = (1.6 + z * 13 * (.5 + r() * .6)) * (near ? 1.35 : 1); g.globalAlpha = clamp(.5 * (1 - f) * (1 - f) * 1.7, 0, .42); R(g, i % 3 ? "#eef0fb" : kit.fog, x + (r() - .5) * 26 * z * k + lean * up - sz / 2, from - sign * up - sz / 2, sz, sz); }
+        for (let i = 0; i < 40; i++) { const q = a * 2.5 - i * .021 - r() * .08; if (q <= 0) continue; const z = 1 - Math.exp(-q * 1.7), up = (z + q * .1 * (r() - .3)) * h * .5 * s.power * k, sz = (1.6 + z * 13 * (.5 + r() * .6)) * (near ? 1.35 : 1); g.globalAlpha = clamp(.5 * (1 - f) * (1 - f) * 1.7 * clamp(1.5 - q * .55), 0, .42); R(g, i % 3 ? "#eef0fb" : kit.fog, x + (r() - .5) * (26 * z + 34 * q * q * .25) * k + lean * up - sz / 2, from - sign * up - sz / 2, sz, sz); }
       } else if (s.what === "spark") {
         g.globalCompositeOperation = "lighter";
         for (let i = 0; i < 46; i++) { const q = (a * 1.7 + r()) % 1, vx = (r() - .5) * 46 * k, up = (90 + r() * 62) * s.power * k * (h / 280); if (q > a * 1.7 || f > .72 && q < (f - .72) * 3.4) continue; g.globalAlpha = 1 - q * q; const z = 1 + +(q < .45); R(g, q < .3 ? "#fffbe6" : q < .66 ? "#ffe08a" : "#ffa24a", x + vx * q, base - up * q * 1.9 + up * 1.35 * q * q, z, z); }
@@ -131,19 +144,23 @@ export class Rig {
 
   /** Laser beams, over everybody's heads. The figure changes every eight beats and moves with the beat. */
   lasers(g: G, w: number, h: number, beat: number, m: Music, calm: boolean, lamps: string[]) {
-    const kit = RIGS[this.venue]; if (!kit?.rays || this.ray < .03) return;
-    const from = kit.from!, colours = this.venue === "festival" ? [...kit.rays, lamps[0]] : kit.rays, near = m.section === "build" ? m.build : 0;
+    const kit = RIGS[this.venue], trying = this.trial && this.t - this.trial.at < 7 ? this.trial : null; if (!trying) this.trial = null;
+    if (!kit?.rays || !trying && this.ray < .03) return;
+    const cue = trying ? trying.cue : m.section === "drop" ? this.own : null, into = trying ? (this.t - trying.at) * 2.13 : beat - this.hitBeat; if (trying) beat = into + 64;
+    const from = kit.from!, colours = cue ? cue.colours.map((c) => HUE[c] ?? c) : this.venue === "festival" ? [...kit.rays, lamps[0]] : kit.rays, near = !cue && m.section === "build" ? m.build : 0;
     const k = kit.figs!, feel = FEEL.find(([r]) => r.test(m.genre ?? "")), go = feel ? [...k.go].sort((x, y) => (feel[1].indexOf(x) + 1 || 9) - (feel[1].indexOf(y) + 1 || 9)) : k.go, kick = clamp(m.bass * 1.15);
-    const fig: Fig = m.section === "breakdown" ? k.calm : near ? k.build[this.nth % k.build.length] : go[(Math.floor(beat / (m.section === "drop" ? 8 : 16)) + this.nth) % go.length];
+    const fig: Fig = cue ? cue.figs[Math.floor(Math.max(0, into) / 8) % cue.figs.length] : m.section === "breakdown" ? k.calm : near ? k.build[this.nth % k.build.length] : go[(Math.floor(beat / (m.section === "drop" ? 8 : 16)) + this.nth) % go.length];
     // while it builds, beams join one by one and everything moves faster; the last beat is dark
-    const full = kit.beams ?? 6, n = Math.max(2, Math.round(full * (near ? .3 + .75 * near : m.section === "drop" ? 1 : .6))), L = Math.hypot(w, h), P = Math.PI, tri = (v: number) => Math.abs(((v % 2) + 2) % 2 - 1);
-    const b = (calm ? beat / 4 : beat) * (near ? 1 : feel?.[2] ?? 1);
+    const full = cue ? cue.beams : kit.beams ?? 6, n = Math.max(2, Math.round(full * (cue ? 1 : near ? .3 + .75 * near : m.section === "drop" ? 1 : .6))), L = Math.hypot(w, h), P = Math.PI, tri = (v: number) => Math.abs(((v % 2) + 2) % 2 - 1);
+    const b = (calm ? beat / 4 : beat) * (near ? 1 : cue ? cue.speed : feel?.[2] ?? 1);
     g.globalCompositeOperation = "lighter";
     const ray = (x0: number, y0: number, an: number, c: string, al: number, len = L) => {
       const dx = Math.cos(an), dy = Math.sin(an), pale = blend(c, "#ffffff", .5), flat = Math.abs(dx) > Math.abs(dy);
       for (let d = 4; d < len; d += 2) { const x = x0 + dx * d, y = y0 + dy * d; if (x < -2 || x >= w + 2 || y >= h || y < 0) break; const f = al * (1 - d / L * .85); g.globalAlpha = f * .3; g.fillStyle = c; if (flat) g.fillRect(Math.round(x), Math.round(y) - 1, 2, 3); else g.fillRect(Math.round(x) - 1, Math.round(y), 4, 2); g.globalAlpha = f; g.fillStyle = d < 70 ? pale : c; g.fillRect(Math.round(x), Math.round(y), 2, flat ? 1 : 2); }
     };
-    const base = this.ray * (.46 + .34 * kick) * (1 - this.hush);
+    // in a drop's own show the beams flare on the kicks that are really there
+    const at = Math.max(0, into) * 4, hit = cue?.hits?.length ? cue.hits[Math.floor(at) % cue.hits.length] * (1 - (at % 1) * .5) : Math.pow(1 - (beat % 1), 1.5), power = trying ? Math.min(1, (this.t - trying.at) * 4, (trying.at + 7 - this.t) * 2) * .95 : this.ray;
+    const base = power * (cue ? (calm ? .5 : .3 + .62 * hit) : .46 + .34 * kick) * (trying ? 1 : 1 - this.hush);
     if (fig === "grid") { // straight lines across and down, stepping on the beat
       const s = Math.floor(b) % 4, m2 = near ? 2 + Math.round(near * 5) : 6;
       for (let i = 0; i < m2; i++) { const f = (i + (s % 2) * .5 + .25) / m2; ray(0, h * (.1 + f * .62), 0, colours[i % colours.length], base * (i % 2 === s % 2 ? .9 : .3)); ray(w * f, 0, P / 2, colours[(i + 1) % colours.length], base * (i % 2 === s % 2 ? .3 : .8)); }
@@ -151,7 +168,8 @@ export class Rig {
       const x0 = fx * w, y0 = fy * h, mid = P / 2 + (.5 - fx) * .5, side = fx < .5 ? 1 : -1;
       for (let i = 0; i < n; i++) {
         const u = i / (n - 1) * 2 - 1; let an = mid, lit = 1, x = x0;
-        if (fig === "sheet") an = mid + u * .95 + Math.sin(b * P / 16 + s) * .12; // a wide, slow sheet
+        if (fig === "own") { const sd = cue?.seed ?? 1, A = 1 + sd % 4, B = (sd >> 3) % 4, F = ((sd >> 6) % 628) / 100, S = (sd >> 5) % 2 ? 1 : -1; an = mid + side ** ((sd >> 4) % 2) * (Math.sin(A * u * P / 2 + S * b * P / 8 + F) * (.55 + .3 * Math.cos(b * P / 16)) + u * (.22 + .12 * B)); lit = .4 + .6 * Math.pow(Math.cos((B + 1) * u * P / 2 + b * P / 4) * .5 + .5, 1.5); } // curves that belong to this drop alone
+        else if (fig === "sheet") an = mid + u * .95 + Math.sin(b * P / 16 + s) * .12; // a wide, slow sheet
         else if (fig === "close") an = mid + u * (1.15 - near * 1.02) + Math.sin(b * P / 4) * .1 * (1 - near); // closing in as the tension grows
         else if (fig === "climb") an = mid + u * (.12 + 1.35 * near) + Math.sin(b * P / 2 + i) * .05 * near; // from a narrow bundle on the floor up to the walls
         else if (fig === "count") { an = P / 2 + (i / Math.max(1, full - 1) * 2 - 1) * .95; lit = i === n - 1 ? 1 : .6; } // a fan that is counted out, one beam after the other
@@ -166,8 +184,13 @@ export class Rig {
         else an = mid + u * .5 + (Math.sin(Math.floor(b) * 12.9 + i * 7) * .5); // the cheap one: jumps somewhere else on every beat
         ray(x, y0, an, near && near < .6 ? colours[0] : colours[(s + (fig === "swap" ? 0 : i)) % colours.length], base * lit);
       }
-      g.globalAlpha = this.ray * .9; if (fig !== "rain") R(g, "#ffffff", x0 - 1, y0 - 1, 3, 2); // where they come from
+      g.globalAlpha = power * .9; if (fig !== "rain") R(g, "#ffffff", x0 - 1, y0 - 1, 3, 2); // where they come from
     });
+    if (cue?.text && Math.floor(Math.max(0, into) / 8) % 3 === 0) { // written in the air, letter by letter
+      const k = Math.max(3, Math.min(7, Math.floor(w * .7 / wide(cue.text)))), n2 = Math.min(cue.text.length, Math.floor(into * 2) + 1), word = cue.text.slice(0, n2), x = Math.round(w / 2 - wide(cue.text, k) / 2), y = Math.round(h * .2 - k * 2.5), c = colours[0], on = Math.min(1, power * 1.2) * (.7 + .3 * hit);
+      if (n2 < cue.text.length || into % 8 < 5) { g.globalAlpha = .1 * on; g.fillStyle = c; const tx = x + wide(word, k); for (let d = 0; d < 1; d += .012) g.fillRect(Math.round(w / 2 + (tx - w / 2) * d), Math.round(h * .04 + (y + k * 2 - h * .04) * d), 2, 2); }
+      g.globalAlpha = .28 * on; for (const [dx, dy] of [[-2, 0], [2, 0], [0, -2], [0, 2]]) letters(g, word, x + dx, y + dy, c, k); g.globalAlpha = .9 * on; letters(g, word, x, y, blend(c, "#ffffff", .35), k);
+    }
     g.globalAlpha = 1; g.globalCompositeOperation = "source-over";
   }
 }

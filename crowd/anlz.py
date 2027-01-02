@@ -8,7 +8,8 @@ from pathlib import Path
 import numpy as np
 
 RATE = 150  # columns a second in the detailed waveform
-KEEP = 4  # columns put together into one
+KEEP = 2  # columns put together into one
+TOP = 31  # steps from silent to loudest
 PARTS = {1: {1: "Intro", 2: "Up", 3: "Down", 5: "Chorus", 6: "Outro"}, 2: {1: "Intro", 8: "Bridge", 9: "Chorus", 10: "Outro"}, 3: {1: "Intro", 8: "Bridge", 9: "Chorus", 10: "Outro"}}
 
 
@@ -90,6 +91,6 @@ def detail(dat: Path) -> dict | None:
         return None
     b = b[:len(b) // KEEP * KEEP].reshape(-1, KEEP, 3).max(1)
     top = max(1.0, float(np.percentile(b.max(1), 99.5)))
-    q = np.clip(np.round(b / top * 15), 0, 15).astype(np.uint8) + 48  # "0" to "?"
+    q = np.clip(np.round(b / top * TOP), 0, TOP).astype(np.uint8) + 48  # "0" to "O"
     ms, ones = beats(t)
-    return {"rate": RATE / KEEP, "low": q[:, 0].tobytes().decode(), "mid": q[:, 1].tobytes().decode(), "high": q[:, 2].tobytes().decode(), "beats": ms, "ones": ones, "parts": parts(ext, ms) if ext else []}
+    return {"rate": RATE / KEEP, "top": TOP, "low": q[:, 0].tobytes().decode(), "mid": q[:, 1].tobytes().decode(), "high": q[:, 2].tobytes().decode(), "beats": ms, "ones": ones, "parts": parts(ext, ms) if ext else []}

@@ -75,6 +75,9 @@ class Room:
         self.tense, self._calmed = 0.0, 0.0  # how wound up they are, waiting for a drop
         self._felt = [0.0, 0.0]
         self.heard: dict = {}  # what the AI heard, when it is on
+        self.plan: dict = {}  # what the AI expects of this song, known before it plays
+        self._signed = self._opened = ""
+        self._pit_at = -999.0
         self.move_to(venue)
 
     def move_to(self, venue: str) -> None:
@@ -127,7 +130,11 @@ class Room:
         fits = [p for p in PEOPLE if (who is None or p["id"] == who) and self.t - self._spoke.get(p["id"], -99) > 14]
         if not fits:
             return False
-        if who is None:  # the people who feel it most speak up
+        ours = [x for x in (self.plan.get("lines") or {}).get(moment, []) if x["text"] not in self._lines and any(p["id"] == x["who"] for p in fits)]
+        if who is None and text is None and ours and self.dice.random() < .75:  # about this very song
+            x = self.dice.choice(ours)
+            fits, text = [p for p in fits if p["id"] == x["who"]], x["text"]
+        elif who is None:  # the people who feel it most speak up
             sign = 1 if moment in ("drop", "love", "build") else -1
             fits.sort(key=lambda p: -sign * self.feel[p["id"]] + self.dice.random() * 30)
         p = fits[0]
@@ -143,7 +150,7 @@ class Room:
         if old and old.get("title") == song.get("title") and old.get("artist") == song.get("artist"):
             return
         self.song_since = self.last_change = self.t
-        self.heard = {}
+        self.heard, self.plan = {}, {}
         self.bored = max(0.0, self.bored - .5)
         if song.get("title"):
             self.started = self.t if self.started is None else self.started
@@ -196,6 +203,27 @@ class Room:
         for line in heard.get("lines", [])[:3]:
             self._later = getattr(self, "_later", deque(maxlen=4))
             self._later.append(line)
+
+    def foresee(self, plan: dict) -> None:
+        if self.plan:
+            return
+        self.plan = plan
+        if plan.get("genre") and not self.song.get("genre"):
+            self.song["genre"] = plan["genre"]
+        self.song["move"] = plan.get("move", "")
+        self.song["light"] = plan.get("lasers") or {}
+
+    def _live_it(self, ear: dict) -> None:
+        """What they do with a song they have a feeling for: hold up a sign, sing along, open the floor by themselves."""
+        title, build = self.song.get("title", ""), ear["section"] == "build" and (ear.get("build") or 0)
+        if not self.plan or not title:
+            return
+        if self.plan.get("sign") and self._signed != title and self.hype > 50 and self.t - self.song_since > 25 and (build or ear["section"] == "drop"):
+            self._signed = title
+            self._emit("sign", text=self.plan["sign"])
+        if self.plan.get("pit") and self._opened != title and self.t - self._pit_at > 900 and self.pit is None and self.hype > 70 and build and .35 < build < .75:
+            self._opened, self._pit_at = title, self.t
+            self._ask_pit(ear)
 
     def liking(self, p: dict, genre: str, bpm: float) -> float:
         if genre:
@@ -302,9 +330,11 @@ class Room:
                 self._shout(REST, sorted(PEOPLE, key=lambda p: -p["patience"] + self.dice.random() * .5), "love", 2)
         # a favourite's chorus is sung along to
         part, self._part = self._part, ear.get("part") or ""
-        if self.song.get("known") == "favourite" and self._part == "Chorus" and part != "Chorus" and self.t - self._sung > 40:
+        if (self.song.get("known") == "favourite" or self.plan.get("sing") and self.hype > 58) and self._part == "Chorus" and part != "Chorus" and self.t - self._sung > 40:
             self._sung = self.t
             self._emit("scene", what="sing", secs=16)
+        if playing:
+            self._live_it(ear)
         # what everyone would settle at
         like = sum(self.liking(p, genre, bpm) for p in PEOPLE) / len(PEOPLE)
         room = self.taste().get(genre, .35) if genre else .5
